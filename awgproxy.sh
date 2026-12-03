@@ -31,6 +31,7 @@ Usage: awgproxy [command]
   report        save a redacted support/statistics report
   diagnose      collect read-only diagnostics
   restart       restart managed services
+  sync-route-unit  register route recovery without restarting services
   backup        create a configuration/routing backup
   update        update installed scripts from GitHub
   reboot        safely request a server reboot
@@ -204,6 +205,7 @@ case ${1:-menu} in
   report) collect_report ;;
   diagnose) show_readonly_diagnostics ;;
   restart) restart_services ;;
+  sync-route-unit) sync_route_unit; ok "automatic route recovery registered" ;;
   backup) require_root; backup=$(create_backup); printf 'Backup: %s\n' "$backup" ;;
   update) update_project ;;
   reboot) safe_reboot ;;

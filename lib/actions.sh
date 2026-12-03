@@ -297,8 +297,17 @@ collect_report() {
   ok "redacted report saved: $report"
 }
 
+sync_route_unit() {
+  require_root
+  [[ -f /etc/systemd/system/awgproxy-routes.service ]] ||
+    die "AWG Proxy routes service is not installed"
+  render_route_lifecycle
+  systemctl daemon-reload
+}
+
 restart_services() {
   require_root; load_config
+  sync_route_unit
   if [[ ${LAN_ADDRESS_MODE:-static} == auto ]]; then
     systemctl restart awgproxy-lan-bindings
   fi

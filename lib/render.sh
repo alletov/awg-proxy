@@ -362,6 +362,7 @@ RemainAfterExit=yes
 [Install]
 WantedBy=multi-user.target
 EOF
+  render_route_lifecycle
   cat > /etc/systemd/system/awgproxy-firewall.service <<'EOF'
 [Unit]
 Description=AWG Proxy nftables policy
@@ -383,5 +384,31 @@ EOF
 Requires=awgproxy-routes.service awgproxy-firewall.service
 After=awgproxy-routes.service awgproxy-firewall.service systemd-networkd.service
 PartOf=systemd-networkd.service
+EOF
+}
+
+render_route_lifecycle() {
+  install -d -m 0755 /usr/local/lib/awgproxy /etc/systemd/system/awgproxy-routes.service.d
+  cat > /usr/local/lib/awgproxy/routes-wait-lan.sh <<'EOF'
+#!/usr/bin/env bash
+set -Eeuo pipefail
+source /opt/awgproxy/lib/common.sh
+load_config saved
+
+if ! systemctl is-active --quiet systemd-networkd.service; then exit 0; fi
+link=$(LC_ALL=C networkctl --no-pager --no-legend list "$LAN_IF")
+if awk -v iface="$LAN_IF" '$2 == iface && $5 != "unmanaged" && $5 != "linger" { found = 1 }
+                           END { exit !found }' <<< "$link"; then
+  exec /lib/systemd/systemd-networkd-wait-online --interface="$LAN_IF:routable" --ipv4 --timeout=30
+fi
+EOF
+  chmod 0755 /usr/local/lib/awgproxy/routes-wait-lan.sh
+  cat > /etc/systemd/system/awgproxy-routes.service.d/awgproxy-networkd.conf <<'EOF'
+[Unit]
+PartOf=systemd-networkd.service
+After=systemd-networkd.service
+
+[Service]
+ExecStartPre=/usr/local/lib/awgproxy/routes-wait-lan.sh
 EOF
 }
