@@ -28,7 +28,7 @@ render_runtime_files() {
 
 render_socks_dns() {
   local dir=$1
-  [[ ${SOCKS_ROUTING_MODE:-tunnel} == tunnel ]] || return 0
+  # GeoIP applies to CONNECT destinations in routes mode, not to name lookup.
   printf 'nameserver 1.1.1.1\nnameserver 9.9.9.9\n' > "$dir/resolv.conf"
   # Skip nss-resolve and the host's shared name cache for Dante only.
   sed -E '/^[[:space:]]*hosts[[:space:]]*:/d' /etc/nsswitch.conf > "$dir/nsswitch.conf"
@@ -162,12 +162,10 @@ render_firewall() {
   service_nft=$(csv_to_nft "$SERVICE_CLIENT_NETWORKS")
   if (( ${ENABLE_SOCKS:-0} )); then
     local_socks="iifname \"lo\" ip daddr $LAN_IP tcp dport 1080 counter accept"
-    if [[ ${SOCKS_ROUTING_MODE:-tunnel} == tunnel ]]; then
-      socks_dns='chain socks_dns {
+    socks_dns='chain socks_dns {
     type filter hook output priority filter; policy accept;
     oifname != "awg0" meta skuid { "proxy", "nobody" } ip daddr { 1.1.1.1, 9.9.9.9 } meta l4proto { tcp, udp } th dport 53 counter reject
   }'
-    fi
   fi
   if [[ -n ${GEOIP_COUNTRIES:-} ]]; then
     cache=$(geoip_cache) || return 1
