@@ -17,3 +17,5 @@ jobs:
         run: shellcheck --severity=error install.sh awgproxy.sh lib/*.sh
       - name: Unit tests
         run: bats tests
+      - name: SOCKS DNS configuration
+        run: bash tests/socks-dns.sh

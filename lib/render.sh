@@ -26,6 +26,21 @@ render_runtime_files() {
   printf 'net.ipv4.ip_forward = 1\n' > /etc/sysctl.d/90-awgproxy-forwarding.conf
 }
 
+render_socks_dns() {
+  local dir=$1
+  [[ ${SOCKS_ROUTING_MODE:-tunnel} == tunnel ]] || return 0
+  printf 'nameserver 1.1.1.1\nnameserver 9.9.9.9\n' > "$dir/resolv.conf"
+  # Skip nss-resolve and the host's shared name cache for Dante only.
+  sed -E '/^[[:space:]]*hosts[[:space:]]*:/d' /etc/nsswitch.conf > "$dir/nsswitch.conf"
+  printf '\nhosts: files dns\n' >> "$dir/nsswitch.conf"
+  chmod 0644 "$dir/resolv.conf" "$dir/nsswitch.conf"
+  cat >> "$dir/awgproxy.conf" <<'EOF'
+BindReadOnlyPaths=/etc/systemd/system/danted.service.d/resolv.conf:/etc/resolv.conf
+BindReadOnlyPaths=/etc/systemd/system/danted.service.d/nsswitch.conf:/etc/nsswitch.conf
+InaccessiblePaths=-/run/nscd
+EOF
+}
+
 render_socks_routing() {
   cat > /usr/local/lib/awgproxy/socks-routing.sh <<'EOF'
 #!/usr/bin/env bash
@@ -67,6 +82,7 @@ After=awg-quick@awg0.service
 [Service]
 ExecStartPre=/usr/local/lib/awgproxy/dante-ready.sh
 EOF
+    render_socks_dns /etc/systemd/system/danted.service.d
   fi
 }
 
@@ -140,12 +156,18 @@ EOF
 }
 
 render_firewall() {
-  local vpn_nft service_nft local_socks=''
+  local vpn_nft service_nft local_socks='' socks_dns=''
   local geoip_set='' geoip_forward='' geoip_nat='' geoip_output='' cache prefixes
   vpn_nft=$(csv_to_nft "$VPN_CLIENT_NETWORKS")
   service_nft=$(csv_to_nft "$SERVICE_CLIENT_NETWORKS")
   if (( ${ENABLE_SOCKS:-0} )); then
     local_socks="iifname \"lo\" ip daddr $LAN_IP tcp dport 1080 counter accept"
+    if [[ ${SOCKS_ROUTING_MODE:-tunnel} == tunnel ]]; then
+      socks_dns='chain socks_dns {
+    type filter hook output priority filter; policy accept;
+    oifname != "awg0" meta skuid { "proxy", "nobody" } ip daddr { 1.1.1.1, 9.9.9.9 } meta l4proto { tcp, udp } th dport 53 counter reject
+  }'
+    fi
   fi
   if [[ -n ${GEOIP_COUNTRIES:-} ]]; then
     cache=$(geoip_cache) || return 1
@@ -165,6 +187,7 @@ table inet awgproxy_filter {
   set service_clients { type ipv4_addr; flags interval; elements = { $service_nft } }
   $geoip_set
   $geoip_output
+  $socks_dns
 
   chain input {
     type filter hook input priority filter; policy accept;
@@ -306,6 +329,8 @@ if [[ $section == geoip || $section == dns || $section == socks || $section == s
       ;;
     socks|services)
       render_firewall
+      render_socks_routing
+      systemctl daemon-reload
       if (( ENABLE_SOCKS )); then render_dante; fi
       apply_socks_networking
       apply_socks_service
