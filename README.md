@@ -1,5 +1,7 @@
 # AWG Proxy
 
+[Что скрипт меняет на сервере при разных настройках](SERVER-CHANGES.md)
+
 Интерактивный установщик и менеджер домашнего интернет-шлюза через
 [AmneziaWG](https://github.com/amnezia-vpn/amneziawg-linux-kernel-module).
 
